@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CCTV</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; }
+.grid {
+  display: grid;
+  width: 100vw;
+  height: 100vh;
+  gap: 2px;
+}
+.grid.mode-grid {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.grid.mode-grid .cell { display: block; }
+.grid.mode-single {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+.grid.mode-single .cell { display: none; }
+.grid.mode-single .cell.active { display: block; }
+.cell {
+  background: #111;
+  position: relative;
+  overflow: hidden;
+}
+.cell iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  pointer-events: none;
+}
+.cell .label {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  color: #fff;
+  font: bold 14px sans-serif;
+  text-shadow: 0 0 4px #000;
+  z-index: 1;
+}
+.cell .empty {
+  color: #333;
+  font: 20px sans-serif;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+#stats {
+  position: fixed;
+  bottom: 8px;
+  right: 12px;
+  color: #8f8;
+  font: 13px monospace;
+  text-shadow: 0 0 4px #000;
+  z-index: 10;
+  text-align: right;
+}
+#osd {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #ff0;
+  font: bold 24px sans-serif;
+  text-shadow: 0 0 8px #000;
+  z-index: 20;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+#osd.show { opacity: 1; }
+#ptz-indicator {
+  position: fixed;
+  bottom: 8px;
+  left: 12px;
+  color: #ff0;
+  font: 13px monospace;
+  text-shadow: 0 0 4px #000;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<div class="grid mode-grid" id="grid">
+  <div class="cell" data-idx="0" data-cam="tapo_1">
+    <span class="label">Tapo 1</span>
+    <iframe src="http://localhost:1984/stream.html?src=tapo_1&mode=mse" tabindex="-1"></iframe>
+  </div>
+  <div class="cell" data-idx="1" data-cam="">
+    <span class="label">Kamera 2</span>
+    <span class="empty">brak sygnału</span>
+  </div>
+  <div class="cell" data-idx="2" data-cam="">
+    <span class="label">Kamera 3</span>
+    <span class="empty">brak sygnału</span>
+  </div>
+  <div class="cell" data-idx="3" data-cam="">
+    <span class="label">Kamera 4</span>
+    <span class="empty">brak sygnału</span>
+  </div>
+</div>
+<div id="stats"></div>
+<div id="osd"></div>
+<div id="ptz-indicator"></div>
+
+<script>
+var cameras = [
+  {id: 'tapo_1', name: 'Tapo 1', ptz: true},
+  {id: '', name: 'Kamera 2', ptz: false},
+  {id: '', name: 'Kamera 3', ptz: false},
+  {id: '', name: 'Kamera 4', ptz: false}
+];
+
+function pad(n, w) { var s = String(n); while (s.length < w) s = '\u00a0' + s; return s; }
+function updateStats() {
+  fetch('/stats').then(function(r){ return r.json(); }).then(function(d) {
+    document.getElementById('stats').innerHTML =
+      'CPU ' + pad(d.cpu,3) + '% \u00a0 RAM ' + pad(d.mem,3) + '% \u00a0 \u2193' + pad(d.rx_kbs,5) + ' kB/s \u00a0 \u2191' + pad(d.tx_kbs,5) + ' kB/s';
+  }).catch(function(){});
+  setTimeout(updateStats, 2000);
+}
+updateStats();
+
+var osd = document.getElementById('osd');
+var osdTimeout;
+function showOSD(text) {
+  osd.textContent = text;
+  osd.classList.add('show');
+  clearTimeout(osdTimeout);
+  osdTimeout = setTimeout(function() { osd.classList.remove('show'); }, 1500);
+}
+
+var grid = document.getElementById('grid');
+var cells = document.querySelectorAll('.cell');
+var currentCam = -1;
+
+function setView(camIdx) {
+  currentCam = camIdx;
+  if (camIdx === -1) {
+    grid.className = 'grid mode-grid';
+    showOSD('Siatka 2x2');
+  } else {
+    grid.className = 'grid mode-single';
+    cells.forEach(function(c, i) { c.classList.toggle('active', i === camIdx); });
+    showOSD(cameras[camIdx].name);
+  }
+  updatePtzIndicator();
+  document.body.focus();
+}
+
+function nextCam() { setView(currentCam >= 3 ? -1 : currentCam + 1); }
+function prevCam() { setView(currentCam <= -1 ? 3 : currentCam - 1); }
+
+function updatePtzIndicator() {
+  var el = document.getElementById('ptz-indicator');
+  if (currentCam >= 0 && cameras[currentCam].ptz) {
+    el.textContent = 'PTZ: ' + cameras[currentCam].name + ' [8/2/4/6=ruch 5=home]';
+  } else {
+    el.textContent = '';
+  }
+}
+
+var ptzMoving = false;
+function ptzMove(pan, tilt) {
+  if (currentCam < 0 || !cameras[currentCam].ptz || !cameras[currentCam].id) return;
+  ptzMoving = true;
+  fetch('/ptz?cam=' + cameras[currentCam].id + '&action=move&pan=' + pan + '&tilt=' + tilt).catch(function(){});
+}
+function ptzStop() {
+  if (!ptzMoving) return;
+  if (currentCam < 0 || !cameras[currentCam].ptz || !cameras[currentCam].id) return;
+  ptzMoving = false;
+  fetch('/ptz?cam=' + cameras[currentCam].id + '&action=stop').catch(function(){});
+}
+function ptzHome() {
+  if (currentCam < 0 || !cameras[currentCam].ptz || !cameras[currentCam].id) return;
+  fetch('/ptz?cam=' + cameras[currentCam].id + '&action=home')
+    .then(function(r){ return r.json(); })
+    .then(function(d) { showOSD(d.ok ? 'Home' : d.error); })
+    .catch(function(){});
+}
+
+var PTZ_SPEED = 0.5;
+var ptzKeysHeld = {};
+
+function isPtzKey(key) {
+  return key === 'Numpad8' || key === 'ArrowUp' ||
+         key === 'Numpad2' || key === 'ArrowDown' ||
+         key === 'Numpad4' || key === 'ArrowLeft' ||
+         key === 'Numpad6' || key === 'ArrowRight';
+}
+
+window.addEventListener('keydown', function(e) {
+  var key = e.code;
+  if (isPtzKey(key)) {
+    e.preventDefault();
+    if (ptzKeysHeld[key]) return;
+    ptzKeysHeld[key] = true;
+    if (key === 'Numpad8' || key === 'ArrowUp')    ptzMove(0, PTZ_SPEED);
+    if (key === 'Numpad2' || key === 'ArrowDown')  ptzMove(0, -PTZ_SPEED);
+    if (key === 'Numpad4' || key === 'ArrowLeft')  ptzMove(-PTZ_SPEED, 0);
+    if (key === 'Numpad6' || key === 'ArrowRight') ptzMove(PTZ_SPEED, 0);
+    return;
+  }
+  if (e.repeat) return;
+  if (key === 'Numpad5') { e.preventDefault(); ptzHome(); return; }
+  if (key === 'NumpadEnter' || key === 'Enter' || key === 'Space') { e.preventDefault(); nextCam(); return; }
+  if (key === 'Numpad0' || key === 'Escape')     { e.preventDefault(); setView(-1); return; }
+  if (key === 'NumpadAdd')                        { e.preventDefault(); nextCam(); return; }
+  if (key === 'NumpadSubtract')                   { e.preventDefault(); prevCam(); return; }
+}, true);
+
+window.addEventListener('keyup', function(e) {
+  var key = e.code;
+  if (isPtzKey(key)) {
+    e.preventDefault();
+    delete ptzKeysHeld[key];
+    if (Object.keys(ptzKeysHeld).length === 0) ptzStop();
+  }
+}, true);
+
+document.body.setAttribute('tabindex', '0');
+document.body.focus();
+</script>
+</body>
+</html>

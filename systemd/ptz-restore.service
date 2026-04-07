@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore PTZ camera positions after boot
+After=cctv-dashboard.service
+Wants=cctv-dashboard.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/frigate/ptz-restore.sh
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

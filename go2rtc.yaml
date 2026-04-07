@@ -1,0 +1,9 @@
+api:
+  listen: ":1984"
+
+rtsp:
+  listen: ":8554"
+
+streams:
+  tapo_1:
+    - "rtsp://abba-nvr:abba-nvr!@10.32.0.217/stream2"

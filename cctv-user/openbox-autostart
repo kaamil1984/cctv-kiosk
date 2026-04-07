@@ -1,0 +1,13 @@
+# Ukryj kursor po 3 sekundach bezczynnosci
+unclutter -idle 3 &
+
+# Wylacz wygaszacz/DPMS (ekran zawsze wlaczony)
+xset s off
+xset s noblank
+xset -dpms
+
+# Poczekaj az Frigate wstanie
+sleep 15
+
+# Chromium kiosk — siatka kamer Frigate
+chromium --noerrdialogs --disable-infobars --kiosk http://localhost:8080/cctv.html &
